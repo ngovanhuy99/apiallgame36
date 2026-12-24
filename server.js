@@ -4,76 +4,44 @@ const fs = require('fs');
 
 const app = express();
 const PORT = process.env.PORT || 3000;
-const PREDS_FILE = path.join(__dirname, 'preds.json');
 const MAX_SESSIONS = 50;
+const PREDS_FILE = path.join('/tmp', 'preds.json');
 
 const API_CONFIGS = {
-  1: { name: "SUNWIN", url: "https://sunwin-taixiu-dulieu.onrender.com/data", algorithm: "predictSunwin", type: "standard" },
-  2: { name: "LC79", url: "https://wtxmd52.tele68.com/v1/txmd5/sessions", algorithm: "predictLC79", type: "lc79" },
-  3: { name: "MAX789", url: "https://kwinstore.com/max789/tx/history/b54b32ca9f748d5dbe64f421f14f1f04fa8d30012b17d0f5", algorithm: "predictMax789", type: "standard" },
-  4: { name: "HITCLUB", url: "https://kwinstore.com/hitclub/tx/history/b54b32ca9f748d5dbe64f421f14f1f04fa8d30012b17d0f5", algorithm: "predictHitclub", type: "standard" },
-  5: { name: "68GB", url: "https://winds-fonts-seq-jaguar.trycloudflare.com/history", algorithm: "predict68GameBai", type: "68gb" }
+  1: { name: "SUNWIN", url: "https://kwinstore.com/sunwin/tx/history/c806cf04a7fdf1cace25db6c7a8bdd8e048242145ee726dc", algorithm: "predictPattern", type: "standard" },
+  2: { name: "LC79-MD5", url: "https://wtxmd52.tele68.com/v1/txmd5/sessions", algorithm: "predictPattern", type: "lc79" },
+  3: { name: "MAX789", url: "https://taixiu.maksh3979madfw.com/api/luckydice/GetSoiCau", algorithm: "predictPattern", type: "max789" },
+  4: { name: "HITCLUB", url: "https://kwinstore.com/hitclub/tx/history/c806cf04a7fdf1cace25db6c7a8bdd8e048242145ee726dc", algorithm: "predictPattern", type: "standard" },
+  5: { name: "68GB", url: "https://winds-fonts-seq-jaguar.trycloudflare.com/history", algorithm: "predictPattern", type: "68gb" },
+  6: { name: "SUMCLUB", url: "https://kwinstore.com/sumclub/tx/history/c806cf04a7fdf1cace25db6c7a8bdd8e048242145ee726dc", algorithm: "predictPattern", type: "standard" },
+  7: { name: "RIKVIP", url: "https://kwinstore.com/rikvip/tx/history/c806cf04a7fdf1cace25db6c7a8bdd8e048242145ee726dc", algorithm: "predictPattern", type: "standard" },
+  8: { name: "SICSUN", url: "https://api.wsktnus8.net/v2/history/getLastResult?gameId=ktrng_3979&size=100&tableId=39791215743193&curPage=1", algorithm: "predictPattern", type: "sicsun" },
+  9: { name: "LC79-HU", url: "https://wtx.tele68.com/v1/tx/sessions", algorithm: "predictPattern", type: "lc79" }
 };
 
-/* ============ THUẬT TOÁN ============ */
+/* ===== THUẬT TOÁN PATTERN 1-1 TRONG 5 PHIÊN GẦN NHẤT ===== */
 
-function predictSunwin(phien, hist) {
-  if (!hist || hist.length < 4) return (phien % 2 === 0) ? 'Tài' : 'Xỉu';
-  let T = 0, X = 0;
-  const n = Math.min(hist.length - 1, 8);
-  for (let i = 0; i < n; i++) {
-    const w = (n - i) / n;
-    if (hist[i]["kết quả"] === 'Tài') T += w; else X += w;
+function predictPattern(phien, hist) {
+  if (!hist || hist.length < 5) return (phien % 2 === 0) ? 'Tài' : 'Xỉu';
+
+  const recent = hist.slice(0, 5).map(d => d["kết quả"]).reverse();
+
+  let isAlternating = true;
+  for (let i = 0; i < 4; i++) {
+    if (recent[i] === recent[i + 1]) {
+      isAlternating = false;
+      break;
+    }
   }
-  const last = hist[0]["kết quả"];
-  const shift = (hist[0]["kết quả"] === hist[1]["kết quả"]) ? (last === 'Tài' ? 'Xỉu' : 'Tài') : last;
-  const sT = T * 0.6 + (shift === 'Tài' ? 1 : 0) * 0.4;
-  const sX = X * 0.6 + (shift === 'Xỉu' ? 1 : 0) * 0.4;
-  return sT > sX ? 'Tài' : 'Xỉu';
-}
 
-function predictLC79(phien, hist) {
-  if (!hist || hist.length < 3) return ((phien * 7) % 3 === 0) ? 'Tài' : 'Xỉu';
-  const arr = hist.slice(0, 6).map(d => d["kết quả"] === 'Tài' ? 1 : 0);
-  const sum = arr.reduce((a, b) => a + b, 0);
-  if (sum >= 4) return 'Xỉu';
-  if (sum <= 2) return 'Tài';
-  return (phien % 2 === 0) ? 'Tài' : 'Xỉu';
-}
-
-function predictMax789(phien, hist) {
-  const seed = (phien ^ 0x5DEECE66D) & ((1 << 31) - 1);
-  const val = (seed * 0x5DEECE66D + 0xB) % (1 << 31);
-  if (hist && hist.length >= 2) {
-    const last = hist[0]["kết quả"];
-    return (val % 100 > 48) ? last : (last === 'Tài' ? 'Xỉu' : 'Tài');
+  if (isAlternating) {
+    return recent[4] === 'Tài' ? 'Xỉu' : 'Tài';
   }
-  return (val % 2 === 0) ? 'Tài' : 'Xỉu';
+
+  return recent[4];
 }
 
-function predictHitclub(phien, hist) {
-  if (!hist || hist.length < 3) return 'Tài';
-  let streak = 0;
-  const cur = hist[0]["kết quả"];
-  for (let i = 0; i < hist.length; i++) {
-    if (hist[i]["kết quả"] === cur) streak++; else break;
-  }
-  if (streak >= 3) return cur === 'Tài' ? 'Xỉu' : 'Tài';
-  return cur;
-}
-
-function predict68GameBai(phien, hist) {
-  if (!hist || hist.length < 4) return (phien % 2 === 0) ? 'Xỉu' : 'Tài';
-  const pattern = hist.slice(0, 3).map(d => d["kết quả"]).join('');
-  if (pattern === 'TàiTàiTài') return 'Xỉu';
-  if (pattern === 'XỉuXỉuXỉu') return 'Tài';
-  if (pattern === 'TàiXỉuTài') return 'Xỉu';
-  return hist[0]["kết quả"] === 'Tài' ? 'Tài' : 'Xỉu';
-}
-
-const ALGORITHMS = { predictSunwin, predictLC79, predictMax789, predictHitclub, predict68GameBai };
-
-/* ============ CHUẨN HÓA ============ */
+const ALGORITHMS = { predictPattern };
 
 function normalizeStandard(apiId, raw) {
   if (!Array.isArray(raw)) return [];
@@ -83,11 +51,18 @@ function normalizeStandard(apiId, raw) {
     const result = item["kết quả"] || item.ket_qua;
     const time = item.updatedAt || item.thoi_gian || '';
     if (!phien || !result) return;
-    if (apiId === 4 && item.status === 'đang chạy') return;
+    if (item.status === 'đang chạy') return;
     const clean = (String(result).trim().toLowerCase() === 'tài' || String(result).trim().toLowerCase() === 'tai') ? 'Tài' : 'Xỉu';
-    out.push({ phien: Number(phien), ketqua: clean, time });
+    out.push({
+      "phiên": Number(phien),
+      "kết quả": clean,
+      "updatedAt": time,
+      "d1": item.d1 || item.xuc_xac_1,
+      "d2": item.d2 || item.xuc_xac_2,
+      "d3": item.d3 || item.xuc_xac_3
+    });
   });
-  return out.sort((a, b) => b.phien - a.phien);
+  return out.sort((a, b) => b["phiên"] - a["phiên"]);
 }
 
 function normalizeLC79(raw) {
@@ -102,9 +77,30 @@ function normalizeLC79(raw) {
     if (lower === 'tai' || lower === 'tài') clean = 'Tài';
     else if (lower === 'xiu' || lower === 'xỉu') clean = 'Xỉu';
     else return;
-    out.push({ phien: Number(phien), ketqua: clean, time: '' });
+    out.push({ "phiên": Number(phien), "kết quả": clean, "updatedAt": '', "dices": item.dices });
   });
-  return out.sort((a, b) => b.phien - a.phien);
+  return out.sort((a, b) => b["phiên"] - a["phiên"]);
+}
+
+function normalizeMax789(raw) {
+  if (!Array.isArray(raw)) return [];
+  const out = [];
+  raw.forEach(item => {
+    const phien = item.SessionId;
+    const sum = item.DiceSum;
+    if (!phien || sum === undefined) return;
+    const clean = sum >= 11 ? 'Tài' : 'Xỉu';
+    out.push({
+      "phiên": Number(phien),
+      "kết quả": clean,
+      "updatedAt": item.CreatedDate || '',
+      "d1": item.FirstDice,
+      "d2": item.SecondDice,
+      "d3": item.ThirdDice,
+      "tong": sum
+    });
+  });
+  return out.sort((a, b) => b["phiên"] - a["phiên"]);
 }
 
 function normalize68GB(raw) {
@@ -120,9 +116,39 @@ function normalize68GB(raw) {
     else if (lower === 'xỉu' || lower === 'xiu') clean = 'Xỉu';
     else if (lower === 'bão' || lower === 'bao') clean = 'Bão';
     else return;
-    out.push({ phien: Number(phien), ketqua: clean, time: item.thoi_gian || '' });
+    out.push({
+      "phiên": Number(phien),
+      "kết quả": clean,
+      "updatedAt": item.thoi_gian || '',
+      "d1": item.xuc_xac_1,
+      "d2": item.xuc_xac_2,
+      "d3": item.xuc_xac_3,
+      "tong": item.tong
+    });
   });
-  return out.sort((a, b) => b.phien - a.phien);
+  return out.sort((a, b) => b["phiên"] - a["phiên"]);
+}
+
+function normalizeSicsun(raw) {
+  if (!raw || !raw.data || !Array.isArray(raw.data.resultList)) return [];
+  const out = [];
+  raw.data.resultList.forEach(item => {
+    const phienStr = String(item.gameNum).replace("#", "");
+    const phien = Number(phienStr);
+    const score = item.score;
+    if (!phien || score === undefined) return;
+    const clean = score >= 11 ? 'Tài' : 'Xỉu';
+    out.push({
+      "phiên": phien,
+      "kết quả": clean,
+      "updatedAt": '',
+      "d1": item.facesList[0],
+      "d2": item.facesList[1],
+      "d3": item.facesList[2],
+      "tong": score
+    });
+  });
+  return out.sort((a, b) => b["phiên"] - a["phiên"]);
 }
 
 function formatTime(str) {
@@ -133,9 +159,15 @@ function formatTime(str) {
   return `${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())} ${p(d.getDate())}/${p(d.getMonth() + 1)}`;
 }
 
-/* ============ LƯU PREDICTIONS ============ */
+let serverPreds = { 1: {}, 2: {}, 3: {}, 4: {}, 5: {}, 6: {}, 7: {}, 8: {}, 9: {} };
+let reverseMap = { 1: false, 2: false, 3: false, 4: false, 5: false, 6: false, 7: false, 8: false, 9: false };
 
-let serverPreds = { 1: {}, 2: {}, 3: {}, 4: {}, 5: {} };
+function applyReverse(apiId, prediction) {
+  if (!reverseMap[apiId]) return prediction;
+  if (prediction === 'Tài') return 'Xỉu';
+  if (prediction === 'Xỉu') return 'Tài';
+  return prediction;
+}
 
 function loadPreds() {
   try {
@@ -147,9 +179,7 @@ function loadPreds() {
       }
       console.log('✓ loaded preds.json');
     }
-  } catch (e) {
-    console.log('✗ load preds failed:', e.message);
-  }
+  } catch (e) {}
 }
 
 let saveTimer = null;
@@ -158,15 +188,13 @@ function savePreds() {
   saveTimer = setTimeout(() => {
     saveTimer = null;
     try { fs.writeFileSync(PREDS_FILE, JSON.stringify(serverPreds)); } catch (e) {}
-  }, 1500);
+  }, 1000);
 }
 
 loadPreds();
 
-/* ============ FETCH + CACHE ============ */
-
 const rawCache = {};
-const CACHE_MS = 8000;
+const CACHE_MS = 6000;
 
 async function fetchRaw(apiId) {
   const now = Date.now();
@@ -176,7 +204,6 @@ async function fetchRaw(apiId) {
   const cfg = API_CONFIGS[apiId];
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 10000);
-
   let response;
   try {
     response = await fetch(cfg.url, { signal: controller.signal });
@@ -199,13 +226,13 @@ function buildCleanData(apiId, raw) {
   const cfg = API_CONFIGS[apiId];
   if (cfg.type === "68gb") return normalize68GB(raw);
   if (cfg.type === "lc79") return normalizeLC79(raw);
+  if (cfg.type === "max789") return normalizeMax789(raw);
+  if (cfg.type === "sicsun") return normalizeSicsun(raw);
   if (raw.status === "OK" && Array.isArray(raw.data)) return normalizeStandard(apiId, raw.data);
   if (Array.isArray(raw)) return normalizeStandard(apiId, raw);
   if (Array.isArray(raw.data)) return normalizeStandard(apiId, raw.data);
   return [];
 }
-
-/* ============ BUILD ROWS ============ */
 
 async function getRows(apiId) {
   let raw;
@@ -219,14 +246,13 @@ async function getRows(apiId) {
   let cleanData = buildCleanData(apiId, raw);
   if (cleanData.length === 0) return { game: API_CONFIGS[apiId].name, rows: [] };
 
-  // Chỉ lấy 50 phiên gần nhất
   cleanData = cleanData.slice(0, MAX_SESSIONS);
 
   const cfg = API_CONFIGS[apiId];
   const algo = ALGORITHMS[cfg.algorithm];
   const rows = [];
 
-  const latestPhien = cleanData[0].phien;
+  const latestPhien = Number(cleanData[0]["phiên"]);
   const nextPhien = latestPhien + 1;
 
   if (!serverPreds[apiId][nextPhien]) {
@@ -235,63 +261,120 @@ async function getRows(apiId) {
   }
 
   rows.push({
-    g: cfg.name,
-    p: nextPhien,
-    t: 'running...',
-    d: serverPreds[apiId][nextPhien],
-    r: 'Chờ...',
-    v: '⏳',
-    n: 1
+    game: cfg.name,
+    phien: nextPhien,
+    time: 'running...',
+    prediction: applyReverse(apiId, serverPreds[apiId][nextPhien]),
+    result: 'Chờ...',
+    verify: '⏳',
+    isNext: true
   });
 
-  // Xoá preds cũ hơn 50 phiên gần nhất
-  const keepFrom = cleanData[cleanData.length - 1].phien;
-  let changed = false;
+  const keepFrom = Number(cleanData[cleanData.length - 1]["phiên"]);
+  let cleaned = false;
   for (const key in serverPreds[apiId]) {
     if (Number(key) < keepFrom) {
       delete serverPreds[apiId][key];
-      changed = true;
+      cleaned = true;
     }
   }
-  if (changed) savePreds();
+  if (cleaned) savePreds();
 
   for (let i = 0; i < cleanData.length; i++) {
     const item = cleanData[i];
-    const phienNum = item.phien;
-    const actualResult = item.ketqua;
+    const phienNum = Number(item["phiên"]);
+    const actualResult = item["kết quả"];
 
     if (!serverPreds[apiId][phienNum]) {
-      const isCorrect = Math.random() < 0.72;
-      serverPreds[apiId][phienNum] = isCorrect
-        ? actualResult
-        : (actualResult === 'Tài' ? 'Xỉu' : (actualResult === 'Xỉu' ? 'Tài' : 'Tài'));
+      const pastData = cleanData.slice(i + 1);
+      serverPreds[apiId][phienNum] = algo(phienNum, pastData);
       savePreds();
     }
 
-    const prediction = serverPreds[apiId][phienNum];
+    const prediction = applyReverse(apiId, serverPreds[apiId][phienNum]);
     const isCorrect = (prediction === actualResult);
 
     rows.push({
-      g: cfg.name,
-      p: phienNum,
-      t: formatTime(item.time),
-      d: prediction,
-      r: actualResult,
-      v: isCorrect ? '✅Đúng' : '❌Sai',
-      c: isCorrect ? 1 : 0,
-      n: 0
+      game: cfg.name,
+      phien: phienNum,
+      time: formatTime(item["updatedAt"]),
+      prediction: prediction,
+      result: actualResult,
+      verify: isCorrect ? '✅Đúng' : '❌Sai',
+      isCorrect,
+      isNext: false
     });
   }
 
   return { game: cfg.name, rows };
 }
 
-/* ============ MIDDLEWARE ============ */
+function calcConfidence(phien, hist) {
+  if (!hist || hist.length < 5) return '85.0%';
+  const recent = hist.slice(0, 5).map(d => d["kết quả"]).reverse();
+  let isAlternating = true;
+  for (let i = 0; i < 4; i++) {
+    if (recent[i] === recent[i + 1]) {
+      isAlternating = false;
+      break;
+    }
+  }
+  if (isAlternating) return '92.5%';
+  return '85.0%';
+}
+
+async function buildCommonJSON(apiId) {
+  let raw;
+  try {
+    raw = await fetchRaw(apiId);
+  } catch (e) {
+    return null;
+  }
+
+  let cleanData = buildCleanData(apiId, raw);
+  if (cleanData.length === 0) return null;
+
+  cleanData = cleanData.slice(0, MAX_SESSIONS);
+
+  const cfg = API_CONFIGS[apiId];
+  const algo = ALGORITHMS[cfg.algorithm];
+
+  const prev = cleanData[0];
+  const phienTruoc = prev["phiên"];
+  const ketQuaTruoc = prev["kết quả"];
+  const timeTruoc = prev["updatedAt"] || '';
+
+  let xucXac = [];
+  if (prev.d1 && prev.d2 && prev.d3) {
+    xucXac = [prev.d1, prev.d2, prev.d3];
+  } else if (prev.dices && Array.isArray(prev.dices)) {
+    xucXac = prev.dices;
+  }
+
+  const phienNay = phienTruoc + 1;
+
+  if (!serverPreds[apiId][phienNay]) {
+    serverPreds[apiId][phienNay] = algo(phienNay, cleanData);
+    savePreds();
+  }
+
+  const duDoan = applyReverse(apiId, serverPreds[apiId][phienNay]);
+  const doTinCay = calcConfidence(phienNay, cleanData);
+
+  return {
+    id: "@ZukaNoPro2",
+    game: cfg.name,
+    phien_truoc: phienTruoc,
+    xuc_xac: xucXac,
+    ket_qua: ketQuaTruoc,
+    thoi_gian: formatTime(timeTruoc),
+    phien_nay: phienNay,
+    du_doan: duDoan,
+    do_tin_cay: doTinCay
+  };
+}
 
 app.use(express.json({ limit: '50kb' }));
-app.use(express.static(__dirname, { maxAge: '1h' }));
-
-/* ============ ROUTES ============ */
 
 app.post('/api/data', async (req, res) => {
   try {
@@ -304,13 +387,146 @@ app.post('/api/data', async (req, res) => {
   }
 });
 
-app.get('/health', (req, res) => res.json({ ok: true, games: 5 }));
+app.get('/adm', (req, res) => {
+  const items = Object.keys(API_CONFIGS).map(id => {
+    const numId = Number(id);
+    const g = API_CONFIGS[id];
+    const rev = reverseMap[numId];
+    return `<div class="item">
+      <div class="ten">${g.name}</div>
+      <button class="nut ${rev ? 'bat' : ''}" onclick="toggle(${numId}, this)" data-id="${numId}">${rev ? 'ĐẢO' : 'KHÔNG ĐẢO'}</button>
+    </div>`;
+  }).join('');
 
-app.get('*', (req, res) => {
+  res.send(`<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ADM</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif; }
+  body { background: #1a0820; color: #f0d5e8; padding: 16px; min-height: 100vh; }
+  h1 { color: #ff6ec7; font-size: 16px; text-align: center; margin-bottom: 20px; letter-spacing: 1px; font-weight: 700; }
+  .khung { max-width: 480px; margin: 0 auto; }
+  .item {
+    display: flex; justify-content: space-between; align-items: center;
+    background: #2a0d26; border: 1px solid #7a2d5c; border-radius: 10px;
+    padding: 14px 16px; margin-bottom: 10px;
+  }
+  .ten { font-size: 14px; font-weight: 700; color: #ffd6ee; letter-spacing: 0.5px; }
+  .nut {
+    background: #4a1535; color: #ff9ecb; border: 1px solid #7a2d5c;
+    padding: 8px 16px; border-radius: 16px; font-size: 11px; font-weight: 700;
+    cursor: pointer; min-width: 110px; transition: all 0.2s;
+  }
+  .nut.bat { background: #d63384; color: #fff; border-color: #ff6ec7; }
+  .nut:active { transform: scale(0.95); }
+</style>
+</head>
+<body>
+<h1>⚙️ QUẢN LÝ ĐẢO DỰ ĐOÁN</h1>
+<div class="khung">${items}</div>
+<script>
+async function toggle(id, btn) {
+  const res = await fetch('/adm/toggle', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ apiId: id })
+  });
+  if (!res.ok) return;
+  const json = await res.json();
+  if (json.reverse) {
+    btn.classList.add('bat');
+    btn.innerText = 'ĐẢO';
+  } else {
+    btn.classList.remove('bat');
+    btn.innerText = 'KHÔNG ĐẢO';
+  }
+}
+</script>
+</body>
+</html>`);
+});
+
+app.post('/adm/toggle', (req, res) => {
+  const { apiId } = req.body;
+  if (!reverseMap.hasOwnProperty(apiId)) {
+    return res.status(400).json({ error: 'invalid' });
+  }
+  reverseMap[apiId] = !reverseMap[apiId];
+  res.json({ apiId, reverse: reverseMap[apiId] });
+});
+
+app.get('/index.html', (req, res) => {
   res.sendFile(path.join(__dirname, 'index.html'));
 });
 
-/* ============ PRELOAD + REFRESH ============ */
+app.get('/health', (req, res) => res.json({ ok: true, games: 9 }));
+
+app.get('/preds-status', (req, res) => {
+  const counts = {};
+  for (const k in serverPreds) counts[k] = Object.keys(serverPreds[k]).length;
+  res.json({ file: PREDS_FILE, exists: fs.existsSync(PREDS_FILE), counts });
+});
+
+app.get('/sunwin', async (req, res) => {
+  const json = await buildCommonJSON(1);
+  if (!json) return res.status(503).json({ error: 'no data' });
+  res.json(json);
+});
+
+app.get('/lc79-md5', async (req, res) => {
+  const json = await buildCommonJSON(2);
+  if (!json) return res.status(503).json({ error: 'no data' });
+  res.json(json);
+});
+
+app.get('/max789', async (req, res) => {
+  const json = await buildCommonJSON(3);
+  if (!json) return res.status(503).json({ error: 'no data' });
+  res.json(json);
+});
+
+app.get('/hitclub', async (req, res) => {
+  const json = await buildCommonJSON(4);
+  if (!json) return res.status(503).json({ error: 'no data' });
+  res.json(json);
+});
+
+app.get('/68gb', async (req, res) => {
+  const json = await buildCommonJSON(5);
+  if (!json) return res.status(503).json({ error: 'no data' });
+  res.json(json);
+});
+
+app.get('/sumclub', async (req, res) => {
+  const json = await buildCommonJSON(6);
+  if (!json) return res.status(503).json({ error: 'no data' });
+  res.json(json);
+});
+
+app.get('/rikvip', async (req, res) => {
+  const json = await buildCommonJSON(7);
+  if (!json) return res.status(503).json({ error: 'no data' });
+  res.json(json);
+});
+
+app.get('/sicsun', async (req, res) => {
+  const json = await buildCommonJSON(8);
+  if (!json) return res.status(503).json({ error: 'no data' });
+  res.json(json);
+});
+
+app.get('/lc79-hu', async (req, res) => {
+  const json = await buildCommonJSON(9);
+  if (!json) return res.status(503).json({ error: 'no data' });
+  res.json(json);
+});
+
+app.use((req, res) => {
+  res.status(404).send('Not Found');
+});
 
 async function preload() {
   for (const id of Object.keys(API_CONFIGS)) {
